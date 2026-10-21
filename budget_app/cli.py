@@ -1,0 +1,229 @@
+"""CLI 계층 — 명령어를 해석하고, 묻고, 보여 준다.
+
+옵션은 `--month` 와 `-month` 두 모양을 모두 받는다(README 「옵션 표기 해석」 참고).
+업무 규칙은 service, 파일은 repository 가 맡고, 여기서는 사람과 대화하는 일만 한다.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from collections.abc import Callable, Sequence
+from typing import Any, NoReturn
+
+from .decorators import handle_errors, log_execution, print_error, setup_logging
+from .models import (
+    AppError,
+    UsageError,
+    ValidationError,
+    parse_amount,
+    parse_category_name,
+    parse_date,
+    parse_tags,
+    parse_type,
+)
+from .repository import Storage
+from .service import BudgetService
+from .views import format_transaction
+
+PROG = "python3 -m budget_app"
+DEFAULT_DATA_DIR = "./data"
+DEFAULT_LIMIT = 10
+
+Handler = Callable[[BudgetService, argparse.Namespace], "int | None"]
+
+_ARGPARSE_KO = {
+    "the following arguments are required": "필수 옵션이 빠졌습니다",
+    "unrecognized arguments": "알 수 없는 인자입니다",
+    "invalid choice": "없는 명령입니다",
+    "expected one argument": "옵션 뒤에 값이 하나 필요합니다",
+}
+
+
+# ── argparse 를 이 앱 규칙에 맞추기 ────────────────────────────────────────
+class Parser(argparse.ArgumentParser):
+    """argparse 오류도 「[오류] 원인 / [힌트] 해결」 모양으로 내보내려고 error() 를 바꾼다."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("add_help", False)
+        kwargs.setdefault("allow_abbrev", False)
+        super().__init__(*args, **kwargs)
+        self.add_argument(
+            "-h", "--help", "-help", action="help", help="이 사용법을 보여 주고 끝낸다"
+        )
+
+    def error(self, message: str) -> NoReturn:
+        for english, korean in _ARGPARSE_KO.items():
+            if english in message:
+                message = f"{korean} ({message})"
+                break
+        raise UsageError(f"옵션 오류: {message}", f"{self.prog} --help 로 사용법을 확인하세요")
+
+
+def opt(name: str) -> tuple[str, str]:
+    """'month' → ('--month', '-month'): 두 모양을 다 받는다."""
+    return (f"--{name}", f"-{name}")
+
+
+def positive_int(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value <= 0:
+        raise ValidationError(f"1 이상의 정수가 필요합니다: {text!r}", "예: --limit 5")
+    return value
+
+
+def _add_common(parser: argparse.ArgumentParser, *, top_level: bool) -> None:
+    """--data-dir·--verbose 는 명령 앞에도 뒤에도 쓸 수 있게 양쪽에 둔다.
+
+    하위 명령 쪽 기본값을 SUPPRESS 로 두면, 뒤에 안 썼을 때 앞의 값(또는 기본값)이 살아남는다.
+    """
+    default_dir: Any = DEFAULT_DATA_DIR if top_level else argparse.SUPPRESS
+    default_verbose: Any = False if top_level else argparse.SUPPRESS
+    parser.add_argument(
+        *opt("data-dir"), dest="data_dir", default=default_dir, metavar="DIR",
+        help=f"저장 폴더 (기본 {DEFAULT_DATA_DIR})",
+    )
+    parser.add_argument(
+        *opt("verbose"), dest="verbose", action="store_true", default=default_verbose,
+        help="실행 로그([로그] …)를 stderr 에 보여 준다",
+    )
+
+
+# ── 대화형 입력 ──────────────────────────────────────────────────────────
+def ask(prompt: str, convert: Callable[[str], Any]) -> Any:
+    """값을 받을 때까지 다시 묻는다. 틀리면 [오류]/[힌트] 를 보여 주고 같은 질문을 반복한다."""
+    while True:
+        raw = input(prompt)
+        if not sys.stdin.isatty():
+            print(raw)  # 파이프 입력이면 친 값이 화면에 안 보이므로 대신 보여 준다
+        try:
+            return convert(raw)
+        except AppError as exc:
+            print_error(exc.message, exc.hint)
+
+
+# ── 명령 함수들 (데코레이터: 실행 로그) ───────────────────────────────────
+@log_execution("add")
+def cmd_add(service: BudgetService, args: argparse.Namespace) -> int:
+    date = ask("날짜(YYYY-MM-DD): ", parse_date)
+    tx_type = ask("타입(income/expense): ", parse_type)
+    category = ask("카테고리: ", service.require_category)
+    amount = ask("금액(양수): ", parse_amount)
+    memo = ask("메모(선택): ", str.strip)
+    tags = ask("태그(쉼표로 구분, 없으면 엔터): ", parse_tags)
+    tx = service.add_transaction(
+        date=date, type=tx_type, category=category, amount=amount, memo=memo, tags=tags
+    )
+    print(f"[저장 완료] id={tx.id}")
+    return 0
+
+
+@log_execution("list")
+def cmd_list(service: BudgetService, args: argparse.Namespace) -> int:
+    return _print_transactions(service.latest(args.limit))
+
+
+def _print_transactions(rows: Any) -> int:
+    count = 0
+    for tx in rows:  # 제너레이터에서 한 건씩 받아 바로 출력한다
+        print(format_transaction(tx))
+        count += 1
+    if count == 0:
+        print("데이터 없음")
+    return 0
+
+
+@log_execution("category add")
+def cmd_category_add(service: BudgetService, args: argparse.Namespace) -> int:
+    name = args.name if args.name is not None else ask("카테고리명: ", parse_category_name)
+    added = service.add_category(name)
+    print(f"[저장 완료] category={added}")
+    return 0
+
+
+@log_execution("category list")
+def cmd_category_list(service: BudgetService, args: argparse.Namespace) -> int:
+    names = service.categories()
+    for name in names:
+        print(f"- {name}")
+    if not names:
+        print("데이터 없음")
+    return 0
+
+
+@log_execution("category remove")
+def cmd_category_remove(service: BudgetService, args: argparse.Namespace) -> int:
+    name = args.name if args.name is not None else ask("삭제할 카테고리명: ", str.strip)
+    moved = service.remove_category(name, args.replace)
+    if moved:
+        print(f"[변경] 거래 {moved}건의 카테고리 {name} → {args.replace}")
+    print(f"[삭제 완료] category={name.strip()}")
+    return 0
+
+
+# ── 파서 조립 ───────────────────────────────────────────────────────────
+def build_parser() -> Parser:
+    parser = Parser(
+        prog=PROG,
+        description="용돈 기입장 — 수입·지출을 JSONL 파일 3개(+번호표 1개)에 저장하는 콘솔 가계부",
+        epilog="명령마다 --help(또는 -help)를 붙이면 자세한 사용법이 나온다. 예: list --help",
+    )
+    _add_common(parser, top_level=True)
+    sub = parser.add_subparsers(dest="command", metavar="<command>", parser_class=Parser)
+
+    def command(name: str, handler: Handler, help_text: str, **kw: Any) -> argparse.ArgumentParser:
+        p = sub.add_parser(name, help=help_text, description=help_text, **kw)
+        _add_common(p, top_level=False)
+        p.set_defaults(handler=handler)
+        return p
+
+    command("add", cmd_add, "거래 추가 (대화형: 날짜·타입·카테고리·금액·메모·태그를 차례로 묻는다)")
+
+    p = command("list", cmd_list, "거래 목록 — 최신순 (파일을 뒤에서부터 스트리밍)")
+    p.add_argument(*opt("limit"), type=positive_int, default=DEFAULT_LIMIT, metavar="N",
+                   help=f"최대 몇 건 (기본 {DEFAULT_LIMIT})")
+
+    cat = command("category", _missing_action("category"), "카테고리 관리 (add / list / remove)")
+    cat_sub = cat.add_subparsers(dest="action", metavar="<action>", parser_class=Parser)
+    for name, handler, help_text in (
+        ("add", cmd_category_add, "카테고리 추가 (--name 이 없으면 대화형으로 묻는다)"),
+        ("list", cmd_category_list, "카테고리 목록"),
+        ("remove", cmd_category_remove, "카테고리 삭제 (사용 중이면 --replace 로 대체 필수)"),
+    ):
+        p = cat_sub.add_parser(name, help=help_text, description=help_text)
+        _add_common(p, top_level=False)
+        p.set_defaults(handler=handler)
+        if name in ("add", "remove"):
+            p.add_argument(*opt("name"), metavar="NAME", help="카테고리 이름")
+        if name == "remove":
+            p.add_argument(*opt("replace"), metavar="NEW",
+                           help="이 카테고리를 쓰던 거래를 NEW 로 옮긴 뒤 삭제")
+    return parser
+
+
+def _missing_action(group: str) -> Handler:
+    def handler(service: BudgetService, args: argparse.Namespace) -> int:
+        raise UsageError(
+            f"{group} 뒤에 할 일을 적어야 합니다.", f"{PROG} {group} --help 로 목록을 확인하세요"
+        )
+
+    return handler
+
+
+# ── 진입점 ─────────────────────────────────────────────────────────────
+@handle_errors
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    setup_logging(args.verbose)
+    if not getattr(args, "handler", None):
+        parser.print_help()
+        return 2
+    storage = Storage(args.data_dir)
+    for notice in storage.initialize():
+        print(f"[안내] {notice}", file=sys.stderr)
+    handler: Handler = args.handler
+    return handler(BudgetService(storage), args) or 0
