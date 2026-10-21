@@ -205,3 +205,18 @@ class VerboseCliTest(CliTestCase):
         result = self.run_app("list", "--verbose")
         self.assertIn("[로그] 명령 list 시작", result.stderr)
         self.assertIn("[로그] 명령 list 끝 (rc=0", result.stderr)
+
+    def test_verbose_log_order_matches_screen(self) -> None:
+        import subprocess
+        import sys
+
+        from tests.helpers import ROOT
+
+        self.add("2024-01-15", "expense", "food", "15000")
+        merged = subprocess.run(
+            [sys.executable, "-m", "budget_app", "list", "--verbose", "--data-dir", str(self.data_dir)],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=ROOT, timeout=30,
+        ).stdout.splitlines()
+        self.assertEqual(merged[0], "[로그] 명령 list 시작")
+        self.assertTrue(merged[1].startswith("TX-000001"), merged)
+        self.assertTrue(merged[2].startswith("[로그] 명령 list 끝"), merged)

@@ -97,11 +97,19 @@ def log_execution(name: str) -> Callable[[Callable[P, int | None]], Callable[P, 
     return decorator
 
 
+class _OrderedStderrHandler(logging.StreamHandler):
+    """로그를 쓰기 전에 stdout 을 비운다 — 파이프로 받아도 출력 순서가 화면과 같게."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        sys.stdout.flush()
+        super().emit(record)
+
+
 def setup_logging(verbose: bool) -> None:
     """--verbose 면 로그를 stderr 에 「[로그] …」 모양으로 보여 준다."""
     if logger.handlers:
         logger.handlers.clear()
-    handler = logging.StreamHandler(sys.stderr)
+    handler = _OrderedStderrHandler(sys.stderr)
     handler.setFormatter(logging.Formatter("[로그] %(message)s"))
     logger.addHandler(handler)
     logger.setLevel(logging.DEBUG if verbose else logging.WARNING)
