@@ -58,6 +58,11 @@ class ServiceContractTest(ServiceCase):
         cleared = self.service.update_transaction(self.tx.id, tags=[])
         self.assertEqual(list(cleared.tags), [])
 
+    def test_update_tags_accepts_tuple_round_trip(self) -> None:
+        """OCR 2회차: tags 가 tuple 이 된 뒤 tx.tags 를 그대로 넘기면 "('meal',)" 한 태그가 됐다."""
+        updated = self.service.update_transaction(self.tx.id, tags=self.tx.tags)
+        self.assertEqual(updated.tags, ("meal",))
+
     def test_transaction_tags_are_immutable(self) -> None:
         """OCR #7: frozen dataclass 인데 tags 리스트는 제자리에서 바꿀 수 있었다."""
         with self.assertRaises(AttributeError):

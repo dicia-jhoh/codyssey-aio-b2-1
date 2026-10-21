@@ -177,7 +177,9 @@ class BudgetService:
             fields["memo"] = str(changes["memo"]).strip()
         if changes.get("tags") is not None:
             tags = changes["tags"]
-            fields["tags"] = tuple(parse_tags(tags if isinstance(tags, list) else str(tags)))
+            fields["tags"] = tuple(
+                parse_tags(tags if isinstance(tags, (list, tuple)) else str(tags))
+            )
         if not fields:
             raise ValidationError(
                 "바꿀 필드가 없습니다.",

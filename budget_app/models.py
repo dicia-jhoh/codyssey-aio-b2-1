@@ -100,11 +100,11 @@ def parse_category_name(text: str) -> str:
     )
 
 
-def parse_tags(text: str | list[str] | None) -> list[str]:
+def parse_tags(text: str | list[str] | tuple[str, ...] | None) -> list[str]:
     """'meal, lunch' → ['meal', 'lunch'] (빈 값·중복 제거, 순서 유지)."""
     if text is None:
         return []
-    parts = text if isinstance(text, list) else str(text).split(",")
+    parts = list(text) if isinstance(text, (list, tuple)) else str(text).split(",")
     tags: list[str] = []
     for part in parts:
         tag = part.strip()
