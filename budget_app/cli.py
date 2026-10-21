@@ -19,11 +19,13 @@ from .models import (
     parse_amount,
     parse_category_name,
     parse_date,
+    parse_month,
     parse_tags,
+    parse_tx_id,
     parse_type,
 )
 from .repository import Storage
-from .service import BudgetService
+from .service import BudgetService, TxFilter
 from .views import format_transaction
 
 PROG = "python3 -m budget_app"
@@ -136,6 +138,48 @@ def _print_transactions(rows: Any) -> int:
     return 0
 
 
+@log_execution("search")
+def cmd_search(service: BudgetService, args: argparse.Namespace) -> int:
+    flt = TxFilter(
+        date_from=args.date_from,
+        date_to=args.date_to,
+        category=args.category.strip() if args.category else None,
+        type=args.type,
+        q=args.q,
+        tag=args.tag.strip() if args.tag else None,
+    )
+    _check_range(flt.date_from, flt.date_to)
+    return _print_transactions(service.search(flt, args.limit))
+
+
+def _check_range(date_from: str | None, date_to: str | None) -> None:
+    if date_from and date_to and date_from > date_to:
+        raise ValidationError(
+            f"기간이 거꾸로입니다: --from {date_from} > --to {date_to}", "시작 날짜를 앞에 두세요"
+        )
+
+
+@log_execution("update")
+def cmd_update(service: BudgetService, args: argparse.Namespace) -> int:
+    before = service.find(args.id)
+    after = service.update_transaction(
+        args.id, date=args.date, type=args.type, category=args.category,
+        amount=args.amount, memo=args.memo, tags=args.tags,
+    )
+    print(f"[수정 완료] id={after.id}")
+    print(f"  전: {format_transaction(before)}")
+    print(f"  후: {format_transaction(after)}")
+    return 0
+
+
+@log_execution("delete")
+def cmd_delete(service: BudgetService, args: argparse.Namespace) -> int:
+    removed = service.delete_transaction(args.id)
+    print(f"[삭제 완료] id={removed.id}")
+    print(f"  {format_transaction(removed)}")
+    return 0
+
+
 @log_execution("category add")
 def cmd_category_add(service: BudgetService, args: argparse.Namespace) -> int:
     name = args.name if args.name is not None else ask("카테고리명: ", parse_category_name)
@@ -185,6 +229,33 @@ def build_parser() -> Parser:
     p = command("list", cmd_list, "거래 목록 — 최신순 (파일을 뒤에서부터 스트리밍)")
     p.add_argument(*opt("limit"), type=positive_int, default=DEFAULT_LIMIT, metavar="N",
                    help=f"최대 몇 건 (기본 {DEFAULT_LIMIT})")
+
+    p = command("search", cmd_search, "거래 검색 — 조건을 모두 만족하는 거래를 최신순으로")
+    p.add_argument(*opt("from"), dest="date_from", type=parse_date, metavar="YYYY-MM-DD",
+                   help="이 날짜부터(포함)")
+    p.add_argument(*opt("to"), dest="date_to", type=parse_date, metavar="YYYY-MM-DD",
+                   help="이 날짜까지(포함)")
+    p.add_argument(*opt("category"), metavar="NAME", help="카테고리가 정확히 같은 것")
+    p.add_argument(*opt("type"), type=parse_type, metavar="income|expense", help="수입/지출")
+    p.add_argument(*opt("q"), metavar="WORD", help="메모에 이 글자가 들어간 것(대소문자 무시)")
+    p.add_argument(*opt("tag"), metavar="TAG", help="이 태그가 붙은 것")
+    p.add_argument(*opt("limit"), type=positive_int, default=None, metavar="N",
+                   help="최대 몇 건 (생략 = 전부)")
+
+    p = command("update", cmd_update,
+                "거래 수정 — 옵션 방식(안 A). 준 필드만 바뀌고 나머지는 그대로")
+    p.add_argument(*opt("id"), required=True, type=parse_tx_id, metavar="TX-000000",
+                   help="바꿀 거래 id")
+    p.add_argument(*opt("date"), metavar="YYYY-MM-DD", help="새 날짜")
+    p.add_argument(*opt("type"), metavar="income|expense", help="새 타입")
+    p.add_argument(*opt("category"), metavar="NAME", help="새 카테고리(등록된 것만)")
+    p.add_argument(*opt("amount"), metavar="N", help="새 금액(양의 정수)")
+    p.add_argument(*opt("memo"), metavar="TEXT", help="새 메모 (\"\" 를 주면 지운다)")
+    p.add_argument(*opt("tags"), metavar="a,b", help="새 태그 전체 (\"\" 를 주면 지운다)")
+
+    p = command("delete", cmd_delete, "거래 삭제")
+    p.add_argument(*opt("id"), required=True, type=parse_tx_id, metavar="TX-000000",
+                   help="지울 거래 id")
 
     cat = command("category", _missing_action("category"), "카테고리 관리 (add / list / remove)")
     cat_sub = cat.add_subparsers(dest="action", metavar="<action>", parser_class=Parser)

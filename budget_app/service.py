@@ -190,6 +190,9 @@ class BudgetService:
         self.storage.transactions.replace(current.id, None)
         return current
 
+    def find(self, tx_id: str) -> Transaction:
+        return self._require_tx(tx_id)
+
     def _require_tx(self, tx_id: str) -> Transaction:
         found = self.storage.transactions.find(tx_id)
         if found is None:

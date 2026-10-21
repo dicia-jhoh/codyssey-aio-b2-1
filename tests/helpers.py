@@ -42,7 +42,7 @@ class CliTestCase(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
         return result.stdout
 
-    def fail(self, *args: str, stdin: str = "", code: int = 1) -> subprocess.CompletedProcess[str]:
+    def err(self, *args: str, stdin: str = "", code: int = 1) -> subprocess.CompletedProcess[str]:
         result = self.run_app(*args, stdin=stdin)
         self.assertEqual(result.returncode, code, msg=result.stdout + result.stderr)
         self.assertNotIn("Traceback", result.stderr)

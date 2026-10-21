@@ -60,7 +60,7 @@ class AddTest(CliTestCase):
         self.assertIn("[저장 완료] id=TX-000001", result.stdout)
 
     def test_eof_in_the_middle_is_an_error_without_traceback(self) -> None:
-        result = self.fail("add", stdin="2024-01-15\n")
+        result = self.err("add", stdin="2024-01-15\n")
         self.assertIn("EOF", result.stderr)
         self.assertEqual((self.data_dir / "transactions.jsonl").read_text(), "")
 
@@ -86,8 +86,8 @@ class ListTest(CliTestCase):
         self.assertEqual(len(self.ok("list", "-limit", "1").splitlines()), 1)
 
     def test_bad_limit(self) -> None:
-        self.fail("list", "--limit", "0")
-        self.fail("list", "--limit", "abc")
+        self.err("list", "--limit", "0")
+        self.err("list", "--limit", "abc")
 
 
 class CategoryTest(CliTestCase):
@@ -97,12 +97,12 @@ class CategoryTest(CliTestCase):
         self.assertIn("- hobby", self.ok("category", "list"))
 
     def test_add_duplicate_and_bad_name(self) -> None:
-        self.fail("category", "add", "--name", "food")
-        self.fail("category", "add", "-name", "bad name")
+        self.err("category", "add", "--name", "food")
+        self.err("category", "add", "-name", "bad name")
 
     def test_remove_in_use_is_blocked_then_replaced(self) -> None:
         self.add("2024-01-15", "expense", "food", "15000")
-        blocked = self.fail("category", "remove", "--name", "food")
+        blocked = self.err("category", "remove", "--name", "food")
         self.assertIn("사용 중인 카테고리는 삭제할 수 없습니다: food (거래 1건)", blocked.stderr)
         self.assertIn("--replace", blocked.stderr)
         out = self.ok("category", "remove", "--name", "food", "--replace", "etc")
@@ -113,7 +113,7 @@ class CategoryTest(CliTestCase):
 
     def test_remove_unused_and_missing(self) -> None:
         self.assertIn("[삭제 완료] category=rent", self.ok("category", "remove", stdin="rent\n"))
-        self.fail("category", "remove", "--name", "nope")
+        self.err("category", "remove", "--name", "nope")
 
     def test_remove_all_then_defaults_come_back(self) -> None:
         for name in ("food", "transport", "rent", "salary", "etc"):
@@ -125,8 +125,8 @@ class CategoryTest(CliTestCase):
 
 class HelpAndUsageTest(CliTestCase):
     def test_every_command_has_help_in_both_forms(self) -> None:
-        commands = [[], ["add"], ["list"], ["category"], ["category", "add"],
-                    ["category", "list"], ["category", "remove"]]
+        commands = [[], ["add"], ["list"], ["search"], ["update"], ["delete"], ["category"],
+                    ["category", "add"], ["category", "list"], ["category", "remove"]]
         for cmd in commands:
             for flag in ("--help", "-help", "-h"):
                 with self.subTest(cmd=cmd, flag=flag):
@@ -139,11 +139,11 @@ class HelpAndUsageTest(CliTestCase):
         self.assertIn("<command>", result.stdout)
 
     def test_unknown_option_is_usage_error(self) -> None:
-        result = self.fail("list", "--bogus", code=2)
+        result = self.err("list", "--bogus", code=2)
         self.assertIn("알 수 없는 인자", result.stderr)
 
     def test_unknown_command(self) -> None:
-        self.fail("fly", code=2)
+        self.err("fly", code=2)
 
     def test_data_dir_before_command(self) -> None:
         import subprocess
