@@ -8,7 +8,7 @@
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Stdlib](https://img.shields.io/badge/Dependencies-standard%20library%20only-6A6A6A)
 ![Storage](https://img.shields.io/badge/Storage-JSONL%20%C3%97%203%20(%2Bmeta)-FF385C)
-![Tests](https://img.shields.io/badge/tests-68%20passed-2EA44F)
+![Tests](https://img.shields.io/badge/tests-69%20passed-2EA44F)
 ![Bonus](https://img.shields.io/badge/Bonus-3%2F4-FF385C)
 
 AI/SW 기초 · Python과 Git 심화
@@ -584,9 +584,9 @@ python3 -m unittest
 👀 마지막 줄이 `OK` 면 전부 통과다.
 
 ```text
-....................................................................
+.....................................................................
 ----------------------------------------------------------------------
-Ran 68 tests in 15.790s
+Ran 69 tests in 16.023s
 
 OK
 ```
