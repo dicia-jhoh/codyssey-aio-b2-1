@@ -40,15 +40,29 @@ DATA_FILES: tuple[str, ...] = (TRANSACTIONS_FILE, CATEGORIES_FILE, BUDGETS_FILE,
 
 
 # ── 저수준: 줄 단위 스트리밍 ────────────────────────────────────────────────
+def _damaged(path: Path, where: str) -> StorageError:
+    return StorageError(
+        f"저장 파일이 손상되었습니다: {path} ({where})",
+        "backup 폴더의 사본으로 되돌리거나, 해당 줄을 고친 뒤 다시 실행하세요",
+    )
+
+
 def iter_lines(path: Path) -> Iterator[tuple[int, str]]:
     """앞에서부터 (줄 번호, 내용)을 하나씩 내준다. 빈 줄은 건너뛴다."""
     if not path.exists():
         return
-    with path.open("r", encoding="utf-8") as fh:
-        for lineno, line in enumerate(fh, start=1):
-            text = line.strip()
+    with path.open("rb") as fh:
+        for lineno, raw in enumerate(fh, start=1):
+            text = _decode_utf8(path, raw, f"{lineno}번째 줄").strip()
             if text:
                 yield lineno, text
+
+
+def _decode_utf8(path: Path, raw: bytes, where: str) -> str:
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise _damaged(path, f"{where}: UTF-8 이 아닌 바이트") from None
 
 
 def iter_lines_reversed(path: Path, block_size: int = BLOCK_SIZE) -> Iterator[str]:
@@ -72,10 +86,10 @@ def iter_lines_reversed(path: Path, block_size: int = BLOCK_SIZE) -> Iterator[st
             pieces = chunk.split(b"\n")
             tail = pieces[0]  # 줄의 앞부분이 아직 앞쪽 블록에 남아 있을 수 있다
             for piece in reversed(pieces[1:]):
-                text = piece.decode("utf-8").strip()
+                text = _decode_utf8(path, piece, "뒤에서 읽는 중").strip()
                 if text:
                     yield text
-        text = tail.decode("utf-8").strip()
+        text = _decode_utf8(path, tail, "첫 줄").strip()
         if text:
             yield text
 
@@ -86,10 +100,7 @@ def _decode(path: Path, line: str, where: str) -> dict[str, Any]:
     except json.JSONDecodeError:
         data = None
     if not isinstance(data, dict):
-        raise StorageError(
-            f"저장 파일이 손상되었습니다: {path} ({where})",
-            "backup 폴더의 사본으로 되돌리거나, 해당 줄을 고친 뒤 다시 실행하세요",
-        )
+        raise _damaged(path, where)
     return data
 
 
@@ -347,6 +358,10 @@ class Storage:
             if store.path.exists():
                 shutil.copy2(store.path, target / store.path.name)
         return target
+
+    def managed_paths(self) -> set[Path]:
+        """이 프로그램이 관리하는 저장 파일들의 실제 경로(export 가 덮어쓰지 않게)."""
+        return {store.path.resolve() for store in self._stores()}
 
     def _stores(self) -> list[JsonlFile]:
         return [self.transactions, self.categories, self.budgets, self.meta]

@@ -26,6 +26,7 @@ from .models import (
     parse_amount,
     parse_category_name,
     parse_date,
+    parse_month,
     parse_tags,
     parse_type,
     tx_id_number,
@@ -145,7 +146,7 @@ class BudgetService:
             amount=parse_amount(amount),
             category=self.require_category(category),
             memo=memo.strip(),
-            tags=parse_tags(tags),
+            tags=tuple(parse_tags(tags)),
         )
         self.storage.transactions.insert_many([tx])
         self.storage.commit_tx_id(tx.id)
@@ -158,7 +159,7 @@ class BudgetService:
     def search(self, flt: TxFilter, limit: int | None = None) -> Iterator[Transaction]:
         """조건에 맞는 거래를 최신순으로 하나씩 내준다."""
         matched = (tx for tx in self.storage.transactions.iter_newest_first() if flt.matches(tx))
-        return islice(matched, limit) if limit else matched
+        return islice(matched, limit) if limit is not None else matched
 
     def update_transaction(self, tx_id: str, **changes: object) -> Transaction:
         """주어진 필드만 바꾼다(None 인 필드는 그대로). 바뀐 거래를 돌려준다."""
@@ -175,7 +176,8 @@ class BudgetService:
         if changes.get("memo") is not None:
             fields["memo"] = str(changes["memo"]).strip()
         if changes.get("tags") is not None:
-            fields["tags"] = parse_tags(str(changes["tags"]))
+            tags = changes["tags"]
+            fields["tags"] = tuple(parse_tags(tags if isinstance(tags, list) else str(tags)))
         if not fields:
             raise ValidationError(
                 "바꿀 필드가 없습니다.",
@@ -203,7 +205,7 @@ class BudgetService:
 
     # ── 예산·요약 ────────────────────────────────────────────────────
     def set_budget(self, month: str, amount: int | str) -> Budget:
-        budget = Budget(month=month, amount=parse_amount(amount))
+        budget = Budget(month=parse_month(month), amount=parse_amount(amount))
         self.storage.budgets.set(budget)
         return budget
 
@@ -263,7 +265,7 @@ class BudgetService:
                             category=category,
                             amount=parse_amount(row.get("amount") or ""),
                             memo=(row.get("memo") or "").strip(),
-                            tags=parse_tags(row.get("tags") or ""),
+                            tags=tuple(parse_tags(row.get("tags") or "")),
                         )
                     except ValidationError as exc:
                         problems.append(f"{rowno}행: {exc.message}")
@@ -287,6 +289,10 @@ class BudgetService:
                 "--month YYYY-MM 또는 --from YYYY-MM-DD --to YYYY-MM-DD 를 함께 주세요",
             )
         target = path.resolve()
+        if target in self.storage.managed_paths():
+            raise ValidationError(
+                f"저장 파일에는 내보낼 수 없습니다: {path}", "data 폴더 밖의 다른 파일 이름을 주세요"
+            )
         if target.is_dir():
             raise ValidationError(f"폴더에는 쓸 수 없습니다: {path}", "파일 이름까지 적으세요")
         target.parent.mkdir(parents=True, exist_ok=True)

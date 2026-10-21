@@ -140,7 +140,7 @@ class Transaction:
     amount: int
     category: str
     memo: str = ""
-    tags: list[str] = field(default_factory=list)
+    tags: tuple[str, ...] = ()  # tuple 이라 제자리 수정도 안 된다(list 면 frozen 이어도 append 가 됐다)
 
     @property
     def month(self) -> str:
@@ -152,7 +152,9 @@ class Transaction:
         return (self.date, tx_id_number(self.id))
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        data["tags"] = list(self.tags)
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Transaction:
@@ -165,7 +167,7 @@ class Transaction:
                 amount=parse_amount(data["amount"]),
                 category=str(data["category"]),
                 memo=str(data.get("memo") or ""),
-                tags=parse_tags(data.get("tags") or []),
+                tags=tuple(parse_tags(data.get("tags") or [])),
             )
         except KeyError as exc:
             raise ValidationError(f"필수 필드가 없습니다: {exc.args[0]}") from None
