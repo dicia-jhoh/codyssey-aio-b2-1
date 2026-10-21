@@ -125,7 +125,8 @@ class CategoryTest(CliTestCase):
 
 class HelpAndUsageTest(CliTestCase):
     def test_every_command_has_help_in_both_forms(self) -> None:
-        commands = [[], ["add"], ["list"], ["search"], ["update"], ["delete"], ["category"],
+        commands = [[], ["add"], ["list"], ["search"], ["update"], ["delete"], ["summary"], ["budget"],
+                    ["budget", "set"], ["budget", "show"], ["category"],
                     ["category", "add"], ["category", "list"], ["category", "remove"]]
         for cmd in commands:
             for flag in ("--help", "-help", "-h"):

@@ -26,11 +26,12 @@ from .models import (
 )
 from .repository import Storage
 from .service import BudgetService, TxFilter
-from .views import format_transaction
+from .views import format_budget, format_budget_usage, format_summary, format_transaction
 
 PROG = "python3 -m budget_app"
 DEFAULT_DATA_DIR = "./data"
 DEFAULT_LIMIT = 10
+DEFAULT_TOP = 3
 
 Handler = Callable[[BudgetService, argparse.Namespace], "int | None"]
 
@@ -180,6 +181,36 @@ def cmd_delete(service: BudgetService, args: argparse.Namespace) -> int:
     return 0
 
 
+@log_execution("summary")
+def cmd_summary(service: BudgetService, args: argparse.Namespace) -> int:
+    summary = service.summary(args.month)
+    if summary.count == 0:
+        print(f"{args.month}: 데이터 없음")
+        for line in format_budget_usage(summary):
+            print(line)
+        return 0
+    for line in format_summary(summary, args.top):
+        print(line)
+    return 0
+
+
+@log_execution("budget set")
+def cmd_budget_set(service: BudgetService, args: argparse.Namespace) -> int:
+    budget = service.set_budget(args.month, args.amount)
+    print(f"[저장 완료] {budget.month} 예산 {budget.amount}원")
+    return 0
+
+
+@log_execution("budget show")
+def cmd_budget_show(service: BudgetService, args: argparse.Namespace) -> int:
+    budgets = service.budgets(args.month)
+    for budget in budgets:
+        print(format_budget(budget, service.summary(budget.month).expense))
+    if not budgets:
+        print("데이터 없음")
+    return 0
+
+
 @log_execution("category add")
 def cmd_category_add(service: BudgetService, args: argparse.Namespace) -> int:
     name = args.name if args.name is not None else ask("카테고리명: ", parse_category_name)
@@ -256,6 +287,27 @@ def build_parser() -> Parser:
     p = command("delete", cmd_delete, "거래 삭제")
     p.add_argument(*opt("id"), required=True, type=parse_tx_id, metavar="TX-000000",
                    help="지울 거래 id")
+
+    p = command("summary", cmd_summary, "월별 요약 — 총수입·총지출·잔액·예산 사용률·지출 TOP N")
+    p.add_argument(*opt("month"), required=True, type=parse_month, metavar="YYYY-MM",
+                   help="요약할 달")
+    p.add_argument(*opt("top"), type=positive_int, default=DEFAULT_TOP, metavar="N",
+                   help=f"카테고리별 지출 상위 몇 개 (기본 {DEFAULT_TOP})")
+
+    bud = command("budget", _missing_action("budget"), "월 예산 (set / show)")
+    bud_sub = bud.add_subparsers(dest="action", metavar="<action>", parser_class=Parser)
+    p = bud_sub.add_parser("set", help="월 예산 저장(같은 달이면 덮어쓴다)",
+                           description="월 예산 저장(같은 달이면 덮어쓴다)")
+    _add_common(p, top_level=False)
+    p.set_defaults(handler=cmd_budget_set)
+    p.add_argument(*opt("month"), required=True, type=parse_month, metavar="YYYY-MM",
+                   help="예산을 정할 달")
+    p.add_argument(*opt("amount"), required=True, metavar="N", help="예산 금액(양의 정수)")
+    p = bud_sub.add_parser("show", help="저장된 예산과 사용률",
+                           description="저장된 예산과 사용률")
+    _add_common(p, top_level=False)
+    p.set_defaults(handler=cmd_budget_show)
+    p.add_argument(*opt("month"), type=parse_month, metavar="YYYY-MM", help="이 달만 (생략 = 전부)")
 
     cat = command("category", _missing_action("category"), "카테고리 관리 (add / list / remove)")
     cat_sub = cat.add_subparsers(dest="action", metavar="<action>", parser_class=Parser)
