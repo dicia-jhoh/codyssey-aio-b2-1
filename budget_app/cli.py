@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 from collections.abc import Callable, Sequence
 from typing import Any, NoReturn
 
@@ -211,6 +212,32 @@ def cmd_budget_show(service: BudgetService, args: argparse.Namespace) -> int:
     return 0
 
 
+@log_execution("import")
+def cmd_import(service: BudgetService, args: argparse.Namespace) -> int:
+    result = service.import_csv(Path(args.csv_path))
+    for problem in result.problems:
+        print(f"[건너뜀] {problem}", file=sys.stderr)
+    print(f"[완료] imported={result.imported}, skipped={result.skipped}")
+    return 0
+
+
+@log_execution("export")
+def cmd_export(service: BudgetService, args: argparse.Namespace) -> int:
+    _check_range(args.date_from, args.date_to)
+    flt = TxFilter(date_from=args.date_from, date_to=args.date_to, month=args.month)
+    count = service.export_csv(Path(args.out), flt)
+    print(f"[완료] {args.out} ({count} records)")
+    return 0
+
+
+@log_execution("backup")
+def cmd_backup(service: BudgetService, args: argparse.Namespace) -> int:
+    target = service.backup()
+    files = sorted(p.name for p in target.iterdir())
+    print(f"[완료] 백업 {target} ({len(files)} files: {', '.join(files)})")
+    return 0
+
+
 @log_execution("category add")
 def cmd_category_add(service: BudgetService, args: argparse.Namespace) -> int:
     name = args.name if args.name is not None else ask("카테고리명: ", parse_category_name)
@@ -308,6 +335,21 @@ def build_parser() -> Parser:
     _add_common(p, top_level=False)
     p.set_defaults(handler=cmd_budget_show)
     p.add_argument(*opt("month"), type=parse_month, metavar="YYYY-MM", help="이 달만 (생략 = 전부)")
+
+    p = command("import", cmd_import, "CSV 가져오기 — 올바른 행만 등록, 틀린 행은 이유와 함께 건너뜀")
+    p.add_argument(*opt("from"), dest="csv_path", required=True, metavar="CSV",
+                   help="가져올 CSV 파일 (UTF-8, 헤더: date,type,category,amount,memo,tags)")
+
+    p = command("export", cmd_export,
+                "CSV 내보내기 — --month 또는 --from/--to 중 하나 이상 필수")
+    p.add_argument(*opt("out"), required=True, metavar="CSV", help="만들 CSV 파일 경로")
+    p.add_argument(*opt("month"), type=parse_month, metavar="YYYY-MM", help="이 달의 거래")
+    p.add_argument(*opt("from"), dest="date_from", type=parse_date, metavar="YYYY-MM-DD",
+                   help="이 날짜부터(포함)")
+    p.add_argument(*opt("to"), dest="date_to", type=parse_date, metavar="YYYY-MM-DD",
+                   help="이 날짜까지(포함)")
+
+    command("backup", cmd_backup, "백업 — 데이터 파일을 backups/<타임스탬프>/ 로 복사 (보너스)")
 
     cat = command("category", _missing_action("category"), "카테고리 관리 (add / list / remove)")
     cat_sub = cat.add_subparsers(dest="action", metavar="<action>", parser_class=Parser)

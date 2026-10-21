@@ -1,0 +1,7 @@
+date,type,category,amount,memo,tags
+2024-01-05,expense,food,7000,김밥,meal
+2024-13-01,expense,food,7000,날짜가 틀림,
+2024-01-06,spend,food,7000,타입이 틀림,
+2024-01-07,expense,game,7000,없는 카테고리,
+2024-01-08,expense,food,-7000,음수 금액,
+2024-01-09,income,salary,50000,심부름,

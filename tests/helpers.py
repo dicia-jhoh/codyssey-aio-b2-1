@@ -23,10 +23,12 @@ class CliTestCase(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def run_app(self, *args: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
+    def run_app(
+        self, *args: str, stdin: str = "", data_dir: Path | None = None
+    ) -> subprocess.CompletedProcess[str]:
         env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8"}
         return subprocess.run(
-            [sys.executable, "-m", "budget_app", *args, "--data-dir", str(self.data_dir)],
+            [sys.executable, "-m", "budget_app", *args, "--data-dir", str(data_dir or self.data_dir)],
             input=stdin,
             capture_output=True,
             text=True,
